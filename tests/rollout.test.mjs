@@ -231,6 +231,16 @@ test('gate: an object gate.command replaces only the checks it names; the rest s
   assert.equal(r.unit_counts.files_passed, 1);
 });
 
+test('gate: in a JS repo (no typecheck command) an object gate.command still reports the typecheck as skipped, not ok', async () => {
+  const cfg = config({ gate: { command: { lint: node('process.exit(0)') } } }, { unit_related: fakeJest(), unit_files: fakeJest() });
+  delete cfg.commands.typecheck;
+  const { root, state } = gateRun(cfg);
+  const r = await runGate(root, cfg, state);
+  assert.equal(r.checks.typecheck, 'skipped');
+  assert.equal(r.checks.lint, 'ok');
+  assert.equal(r.pass, true, JSON.stringify(r.new_failures));
+});
+
 test('baseline: a check the repo gate decides is not taken; without gate.command the baseline is unchanged', async () => {
   const design = '## Detailed Implementation Plan\n#### 1. `src/renderer/notes/total.ts` (Modify)\n';
   const start = (cfg) => {

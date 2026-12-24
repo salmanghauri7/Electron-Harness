@@ -9,7 +9,7 @@ Goal: the modules this run touches have valid docs before the grill reads them. 
 4. Run `check-docs.mjs <module>...` for every touched module that is not new.
 5. All pass → `state.mjs transition SETUP --reason "docs valid"` and continue.
 6. Any fail → show exactly what is missing per module.
-   When a module's only errors are line references in its `ARCHITECTURE.md` (typical right after upgrading to 0.10.0), this is not the baseline path: replace each by the file and name it points at (read the code through the graph; module docs are writable in this phase), show the change, ask Approve / Edit, and re-run `check-docs.mjs`.
+   When a module's only errors are line references in its `ARCHITECTURE.md` (typical right after upgrading to 0.2.0), this is not the baseline path: replace each by the file and name it points at (read the code through the graph; module docs are writable in this phase), show the change, ask Approve / Edit, and re-run `check-docs.mjs`.
    When a module's errors are in `DECISIONS.md` or in a file under `decisions/` (for example a duplicate id from a merge), no run may edit those files and the guard blocks it: show the errors and say the user fixes them outside the run, in its own commit, then `/eh:resume`. Never take the baseline path for them.
    For any other failure (`ARCHITECTURE.md` missing or incomplete), ask:
    - **Draft them now**: spawn `eh:eh-docs-updater` in baseline mode, one module per agent (brief: "baseline", module name, source globs, docs folder). Baseline writes `ARCHITECTURE.md` only; it creates no `DECISIONS.md`. Then show each drafted file to the user section by section and ask Approve / Edit for each file. Apply edits. Run `check-docs.mjs` until it passes. Suggested commit: `docs(<module>): baseline docs`.

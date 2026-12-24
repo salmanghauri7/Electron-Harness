@@ -26,5 +26,7 @@ Do not use this during an active run: `/eh:start` takes care of docs through DOC
    - Mode: `architecture-only`.
    - Module name, its `paths` globs, its docs folder path, and the ARCHITECTURE.md path.
    - The agent must not read, create or touch `DECISIONS.md`.
-7. When the agent returns, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/check-docs.mjs <module>`. Show the result. If it fails, read the errors to the user and ask whether to spawn the agent once more with the errors as feedback, or to stop.
+7. When the agent returns, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/check-docs.mjs <module>`. Show the result. If it fails, split the errors by file:
+   - Errors in `ARCHITECTURE.md`: read them to the user and ask whether to spawn the agent once more with those errors as feedback, or to stop.
+   - Errors in `DECISIONS.md` or `decisions/` (a duplicate id, a bad `Supersedes`, a missing Decision or Why): the agent never touches those files, so don't send it back for them. List them and tell the user to fix them by hand; `/eh:docs` is done once `ARCHITECTURE.md` passes.
 8. Show the final `ARCHITECTURE.md` path and remind the user to review and commit the change. This skill never commits.

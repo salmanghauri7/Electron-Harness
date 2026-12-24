@@ -219,7 +219,7 @@ export function diffCounts(root, base, file) {
 }
 
 // Paths that differ between two commits or trees.
-export const treeDiff = (root, a, b) => git(root, ['diff', '--name-only', '--no-renames', a, b]).split('\n').filter(Boolean);
+export const treeDiff = (root, a, b) => git(root, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', a, b]).split('\n').filter(Boolean);
 
 export function fileAtBase(root, base, file) {
   try { return git(root, ['show', `${base}:${file}`]); } catch { return null; }
@@ -317,7 +317,7 @@ export function parseArgs(argv) {
   return out;
 }
 
-// ---- Module decisions (0.10.0) ----
+// ---- Module decisions (since 0.2.0) ----
 // docs/<module>/DECISIONS.md holds the older decisions (D-001 and up) and is frozen: nothing writes to it again, not
 // even a Status change. Each run writes its own docs/<module>/decisions/<run-id>.md with ids <run-id>/D-1,
 // <run-id>/D-2, ..., so parallel branches never edit the same file or take the same number. A decision is superseded

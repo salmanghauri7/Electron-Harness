@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { checkDecisionsFile, checkDesignFile, checklistItems, decisionStatuses } from '../scripts/check-design.mjs';
 import { checkReview, bundleReviews, checklistIds } from '../scripts/check-review.mjs';
-import { decide, segments } from '../scripts/guard.mjs';
+import { decide, segments, runsPluginScript } from '../scripts/guard.mjs';
 import { initRun, transition, setKey, loadState, logOverride } from '../scripts/state.mjs';
 import { planFiles, runnerOf, smallRun } from '../scripts/checks.mjs';
 import { makeChecklist } from '../scripts/make-checklist.mjs';
-import { chunkFiles, frontMatter, worktreeTree, matchesGlobs, runPaths, filesAtBase, diffCounts } from '../scripts/lib.mjs';
+import { chunkFiles, frontMatter, worktreeTree, treeDiff, matchesGlobs, runPaths, filesAtBase, diffCounts } from '../scripts/lib.mjs';
 import { runGate } from '../scripts/gate.mjs';
 import { lock, verify, relock, readLocks } from '../scripts/locks.mjs';
 import { detachTypecheck, takeBaseline } from '../scripts/baseline.mjs';
@@ -75,6 +75,24 @@ ${items.map((it, i) => `| ${it.num} | x | ${i === 0 ? 'answered' : 'n/a'} | ${i 
 ## Summary
 ${final ? 'Fix rounding.' : ''}
 `;
+
+test('grill checklist: a path reads the repo file by heading number, a missing file falls back to the template, a list appends', () => {
+  const tpl = checklistItems({ grill_checklist: [] });
+  assert.ok(tpl.length >= 10, 'the template has its ## N. items');
+  assert.deepEqual(tpl.slice(0, 2).map((x) => x.num), [1, 2]);
+  const dir = mkdtempSync(join(tmpdir(), 'eh-checklist-'));
+  mkdirSync(join(dir, 'docs'));
+  writeFileSync(join(dir, 'docs', 'grill-checklist.md'), '# Grill checklist\n\nIntro.\n\n## 1. Processes and IPC\n\nBody.\n\n## 4. Offline\n\n## 12. Team item\n');
+  const repo = checklistItems({ grill_checklist: 'docs/grill-checklist.md' }, dir);
+  assert.deepEqual(repo, [{ num: 1, title: 'Processes and IPC' }, { num: 4, title: 'Offline' }, { num: 12, title: 'Team item' }], 'the repo file, not the path split into letters');
+  assert.deepEqual(checklistItems({ grill_checklist: 'docs/none.md' }, dir), tpl, 'missing file: the template');
+  const extra = checklistItems({ grill_checklist: ['Audit log?'] });
+  assert.deepEqual(extra.at(-1), { num: tpl.at(-1).num + 1, title: 'Audit log?' });
+  // Coverage rows match the heading numbers, gaps included.
+  const md = goodDecisions(true).replace(/## Coverage[\s\S]*?(?=\n## Open items)/, '## Coverage\n| # | Item | Status | Ref |\n|---|------|--------|-----|\n| 1 | x | answered | G-01 |\n| 4 | x | n/a | offline-only app |\n| 12 | x | n/a | no |\n');
+  assert.deepEqual(checkDecisionsFile(md, repo, { final: true }), []);
+  assert.match(checkDecisionsFile(md.replace('| 12 | x | n/a | no |\n', ''), repo, { final: true }).join('\n'), /coverage: item 12 "Team item" has no row/);
+});
 
 test('decisions: valid file passes final check; missing coverage and bad source fail', () => {
   assert.deepEqual(checkDecisionsFile(goodDecisions(true), items, { final: true }), []);
@@ -280,6 +298,14 @@ test('subagent check: a docs updater that changed the frozen DECISIONS.md or ano
   assert.match(r.stderr, /docs\/notes\/decisions\/r0\.md is another run's module decisions file/);
 });
 
+test('guard: a harness script named by its Git Bash path (/c/...) is still the harness, its --reason is text', () => {
+  const plug = 'C:\\Users\\dev\\.claude\\plugins\\eh';
+  for (const cmd of ['node /c/Users/dev/.claude/plugins/eh/scripts/state.mjs get', 'node "/c/Users/dev/.claude/plugins/eh/scripts/state.mjs" override gate-fail --reason "then git reset"', 'node /cygdrive/c/Users/dev/.claude/plugins/eh/scripts/gate.mjs']) {
+    assert.equal(runsPluginScript(cmd, plug), true, cmd);
+  }
+  assert.equal(runsPluginScript('node /d/Users/dev/.claude/plugins/eh/scripts/state.mjs get', plug), false, 'another drive');
+});
+
 test('guard: phase allowlists, agent allowlists, locked files, forbidden reads', () => {
   const root = repo();
   initRun(root, { id: 'r1', type: 'fix', title: 't' });
@@ -304,6 +330,10 @@ test('guard: phase allowlists, agent allowlists, locked files, forbidden reads',
   const locked = run({ tool_name: 'Edit', tool_input: { file_path: join(root, 'src/renderer/notes/__mocks__/api.ts') } }, ['src/renderer/notes/__mocks__/api.ts']);
   assert.equal(locked.allow, false);
   assert.match(locked.reason, /locked test file/);
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    const other = run({ tool_name: 'Edit', tool_input: { file_path: join(root, 'SRC/Renderer/notes/__mocks__/API.ts') } }, ['src/renderer/notes/__mocks__/api.ts']);
+    assert.match(other.reason ?? '', /locked test file/, 'a case-insensitive disk: another spelling is the same locked file');
+  }
   const read = (agent, file) => run({ tool_name: 'Read', tool_input: { file_path: join(root, file) }, agent_type: agent }).allow;
   assert.equal(read('eh:eh-implementer', 'docs/notes/designs/r1-decisions.md'), false);
   assert.equal(read('eh:eh-implementer', 'docs/notes/designs/r1.md'), true);
@@ -815,6 +845,14 @@ test('evidence: a passing gate counts only for the code it checked', () => {
   assert.deepEqual(evidenceProblems(root, config, { ...loadState(root), phase: 'GATE' }, 'CODE_REVIEW'), []);
   writeFileSync(join(root, 'src/renderer/notes/total.ts'), 'export const total = 5;\n');
   assert.doesNotMatch(buildPr(root, config, loadState(root)), /Changed after this gate result/, 'a gate without a tree says nothing');
+});
+
+test('treeDiff: a non-ASCII path comes back as it is, not quoted, so a change after the gate is seen', () => {
+  const root = repo();
+  mkdirSync(join(root, 'src/renderer/notes/facturación'), { recursive: true });
+  const before = worktreeTree(root);
+  writeFileSync(join(root, 'src/renderer/notes/facturación/total.ts'), 'export const t = 1;\n');
+  assert.deepEqual(treeDiff(root, before, worktreeTree(root)), ['src/renderer/notes/facturación/total.ts']);
 });
 
 test('worktreeTree: sees a same-size edit made in the second in which git recorded the file', () => {

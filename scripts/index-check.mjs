@@ -33,7 +33,7 @@ export function diff(root) {
   const stored = readStored(root);
   if (!h || !stored || stored === h) return { stored, head: h, changed: [] };
   try {
-    const out = execFileSync('git', ['diff', '--name-only', `${stored}..${h}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const out = execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-only', `${stored}..${h}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     return { stored, head: h, changed: out.split('\n').filter(Boolean) };
   } catch { return { stored, head: h, changed: null }; }
 }

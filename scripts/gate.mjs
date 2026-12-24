@@ -64,7 +64,7 @@ export async function runGate(root, config, state) {
   // 3. Typecheck (whole project)
   const typecheckCheck = async () => {
     const tc = await typecheck(root, config);
-    return { fps: tc.fps.filter((fp) => !base.typecheck.includes(fp)), ms: tc.ms };
+    return { fps: tc.fps.filter((fp) => !base.typecheck.includes(fp)), ms: tc.ms, skipped: Boolean(tc.skipped) };
   };
 
   // 4. Unit: tests related to changed source + every locked/changed test file. Re-run new failures once.

@@ -121,7 +121,7 @@ const OWNED = [
 ];
 const ownedReason = (actor, f, o) => `EH guard: ${actor} may not write ${f}. ${o.what}.`;
 
-// Module decisions (0.10.0): DECISIONS.md is frozen, and each run writes only its own decisions/<run-id>.md. Every module
+// Module decisions (since 0.2.0): DECISIONS.md is frozen, and each run writes only its own decisions/<run-id>.md. Every module
 // counts, touched or not. Returns the reason, or null. ponytail: write tools only; the docs updater's stop check
 // (forbiddenDecisionChanges) catches a shell write.
 export function decisionFileReason(config, state, relPath, actor) {
@@ -178,6 +178,9 @@ function pluginForms(dir) {
   const home = homedir();
   const forms = [pathRe(dir)];
   if (home && insideDir(home, dir) && dir !== home) forms.push(`(?:~|\\$HOME|\\$env:USERPROFILE|%USERPROFILE%)[\\\\/]+${pathRe(relative(home, dir))}`);
+  // Windows drive paths as Git Bash / MSYS (/c/...) and Cygwin (/cygdrive/c/...) write them.
+  const drive = /^([A-Za-z]):[\\/]+(.*)$/.exec(dir);
+  if (drive) forms.push(`(?:/cygdrive)?/${drive[1]}/+${pathRe(drive[2])}`);
   return forms.join('|');
 }
 const pluginInCommand = (dir) => new RegExp(`(?:${pluginForms(dir)})(?=[\\\\/"'\\s]|$)`, 'i');
@@ -375,7 +378,9 @@ export function decide({ root, config, state, lockedFiles = [], payload, pluginR
   if (CONTROL_FILE.test(relPath) && relPath.startsWith('.eh/')) return { allow: false, reason: controlReason(relPath) };
   const owned = OWNED.find((o) => o.owner !== payload.agent_type && o.file.test(relPath) && relPath.startsWith('.eh/'));
   if (owned) return { allow: false, reason: ownedReason(actor, relPath, owned) };
-  if (lockedFiles.includes(relPath) && !relocking) {
+  // Windows and macOS disks ignore case: SRC/Notes/total.test.ts is the locked src/notes/total.test.ts (the shell check is case-insensitive too).
+  const caseless = process.platform === 'win32' || process.platform === 'darwin';
+  if (lockedFiles.some((f) => (caseless ? f.toLowerCase() === relPath.toLowerCase() : f === relPath)) && !relocking) {
     return { allow: false, reason: `EH guard: ${relPath} is a locked test file. Never edit it. ${lockedHint}` };
   }
   const decisionReason = decisionFileReason(config, state, relPath, actor);

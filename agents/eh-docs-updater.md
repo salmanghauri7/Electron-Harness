@@ -25,7 +25,7 @@ For a module with no valid docs. Your brief gives the module name, its source gl
 For `/eh:docs <module>`: rebuilds `ARCHITECTURE.md` from code and leaves `DECISIONS.md` untouched (decisions carry history and belong only to runs).
 
 1. Same exploration as baseline step 1.
-2. Overwrite `ARCHITECTURE.md` with a fresh description of today's code. Keep the file's existing shape (same sections) when it matches the template; add missing sections, do not drop entries that still describe real code.
+2. Overwrite `ARCHITECTURE.md` with a fresh description of today's code. Keep the file's existing shape (same sections) when it matches the template; add missing sections, do not drop entries that still describe real code. Point at code by file and name, as in baseline step 2, never by line number: replace every line reference you find (`file.ts:123`, `#L12`, "line 12"), in any section, because check-docs fails on all of them.
 3. Never read, change, delete or create `DECISIONS.md`. If it is missing, say so in your reply; do not create it.
 4. Anything you could not determine goes in your reply as an open question, not into the docs.
 

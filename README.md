@@ -277,7 +277,7 @@ What a developer who skipped step 2 sees:
 | Their plugin | The config has a key it doesn't know | The config has `min_harness_version` above it |
 |---|---|---|
 | 0.2.0 or later | A warning; the run carries on without the key | The run refuses to start, with one line naming both versions and the update command; `/eh:doctor` fails |
-| 0.1.0 | An error "unknown key"; every run stops (and the guard, during an active run, says to update the plugin) | The same error: these versions don't know `min_harness_version` either |
+| 0.1.0 | An error "unknown key": new runs refuse to start and phase transitions fail. Important: during an active run, 0.1.0's path guard switches off on an invalid config, so that run continues unguarded | The same error: these versions don't know `min_harness_version` either |
 
 When to set `min_harness_version`:
 - **Set it** when a plugin that ignores the key would check less or decide differently: `gate.command`, and any later
