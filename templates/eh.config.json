@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "ticket_pattern": "[A-Z][A-Z0-9]+-\\d+",
+  "processes": {
+    "main": ["src/main/**"],
+    "preload": ["src/preload/**"],
+    "renderer": ["src/renderer/**"]
+  },
+  "modules": {
+    "example": {
+      "paths": ["src/renderer/modules/example/**"],
+      "docs": "docs/example"
+    }
+  },
+  "tests": {
+    "unit": ["src/**/*.test.*"],
+    "support": ["src/**/__mocks__/**", "src/**/__fixtures__/**", "src/**/__snapshots__/**"]
+  },
+  "commands": {
+    "install": "npm ci",
+    "lint": "npx eslint .",
+    "lint_files": "npx eslint {files}",
+    "typecheck": "npx tsc --noEmit",
+    "unit_files": "npx vitest run {files}",
+    "unit_related": "npx vitest related --run {files}"
+  },
+  "grill_checklist": "docs/grill-checklist.md",
+  "pr_provider": "github",
+  "limits": { "design_review_rounds": 1, "implement_rounds": 3, "attempts_per_round": 5 },
+  "models": {
+    "eh-test-writer": "sonnet",
+    "eh-implementer": "sonnet",
+    "eh-code-reviewer": "sonnet",
+    "eh-design-lens": "sonnet",
+    "eh-impl-readiness": "sonnet",
+    "eh-codebase-details": "sonnet",
+    "eh-docs-updater": "haiku"
+  },
+  "worktree_dir": "../{repo}-worktrees",
+  "secrets": [
+    ".env*",
+    "**/*.pem",
+    "**/*.key",
+    "**/*.p12",
+    "**/*.pfx",
+    "**/credentials*.json",
+    "**/credentials*.yaml",
+    "**/credentials*.yml",
+    "**/*secret*",
+    "**/*token*",
+    "**/.aws/**",
+    "**/.gcp/**",
+    "**/.ssh/**",
+    "**/id_rsa*",
+    "**/*.sqlite",
+    "**/*.sqlite3",
+    "**/*.db"
+  ]
+}

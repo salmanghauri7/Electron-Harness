@@ -1,0 +1,11 @@
+{
+  "name": "electron-harness",
+  "owner": { "name": "EH maintainers" },
+  "plugins": [
+    {
+      "name": "eh",
+      "source": "./",
+      "description": "Electron Agent Harness: grill, design, review, tests-first, implement, gate and docs for Electron frontend work."
+    }
+  ]
+}

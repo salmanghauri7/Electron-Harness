@@ -1,0 +1,6 @@
+node_modules/
+.eh/
+.scratch/
+.DS_Store
+Thumbs.db
+*.log
