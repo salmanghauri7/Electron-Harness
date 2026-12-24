@@ -3,6 +3,6 @@
   "version": "0.1.0",
   "description": "Electron Agent Harness: grill, design, review, tests-first, implement, gate and docs for Electron frontend work.",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/electron-harness/eh",
-  "repository": "https://github.com/electron-harness/eh"
+  "homepage": "https://github.com/salmanghauri7/Electron-Harness",
+  "repository": "https://github.com/salmanghauri7/Electron-Harness"
 }

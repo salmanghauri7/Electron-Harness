@@ -81,5 +81,5 @@ from; its knowledge-source features are not included.
 - Broader default secret deny-globs (keys, tokens, AWS/GCP/SSH credentials, local databases).
 - Apache-2.0 license.
 
-[Unreleased]: https://github.com/electron-harness/eh/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/electron-harness/eh/releases/tag/v0.1.0
+[Unreleased]: https://github.com/salmanghauri7/Electron-Harness/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/salmanghauri7/Electron-Harness/releases/tag/v0.1.0

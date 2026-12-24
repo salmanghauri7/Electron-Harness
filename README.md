@@ -66,7 +66,7 @@ Run state lives in files, so `/eh:resume` picks up in a new session, after a cra
 Inside Claude Code:
 
 ```
-/plugin marketplace add https://github.com/electron-harness/eh
+/plugin marketplace add https://github.com/salmanghauri7/Electron-Harness
 /plugin install eh@electron-harness
 ```
 
