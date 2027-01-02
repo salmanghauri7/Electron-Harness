@@ -176,6 +176,65 @@ export function changedFiles(root, base, { bothSides = false } = {}) {
   return [...new Set([...tracked, ...untracked])].filter((f) => f && !f.startsWith('.eh/'));
 }
 
+// The lines the run added or changed, per file: Map<path, Set<line> | 'all'>, line numbers of the file as it is now
+// (1-based), read from `git diff -U0 <base>` against the working tree. An untracked file is new: 'all'. A file the
+// run only deleted lines from maps to an empty set, and one it only moved (rename detection is on, whatever the user's
+// diff.renames) is left out: nothing in either is the run's. A deleted file is left out. Excludes .eh/. The gate's rule: an error on one of
+// these lines is the run's to fix, even when it was there before; an error anywhere else is not checked.
+export function changedLines(root, base) {
+  const q = ['-c', 'core.quotePath=false'];
+  const diffArgs = [...q, 'diff', '-U0', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--src-prefix=a/', '--dst-prefix=b/'];
+  const out = new Map();
+  const parse = (diff) => {
+    let file = null;
+    let header = false; // between "diff --git" and the first hunk: only there is "+++ " a file name, not an added line
+    let binary = false;
+    for (const line of diff.split('\n')) {
+      if (line.startsWith('diff --git ')) { header = true; file = null; continue; }
+      if (header && line.startsWith('Binary files ')) { binary = true; continue; }
+      if (header && line.startsWith('+++ ')) {
+        // A path with a space ends in a tab; a path with a quote, backslash or control character is C-quoted.
+        let p = line.slice(4).replace(/\t$/, '');
+        if (p.startsWith('"')) { try { p = JSON.parse(p); } catch { /* leave it as printed */ } }
+        file = p === '/dev/null' ? null : p.replace(/^b\//, '');
+        if (file && !out.has(file)) out.set(file, new Set());
+        continue;
+      }
+      if (line.startsWith('@@')) {
+        header = false;
+        const m = file && /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+        if (m) for (let i = 0, n = m[2] === undefined ? 1 : Number(m[2]); i < n; i++) out.get(file).add(Number(m[1]) + i);
+      }
+    }
+    return binary;
+  };
+  if (base && parse(git(root, [...diffArgs, base]))) {
+    // A source file git treats as binary (marked -diff or binary in .gitattributes, or sniffed) prints no hunks. Diff
+    // those as text, only them: --numstat -z names them ("-\t-\t" and the path; a rename adds the old and new path).
+    const fields = git(root, [...q, 'diff', '--numstat', '-z', '-M', base]).split('\0');
+    const binaries = [];
+    for (let i = 0; i < fields.length; i++) {
+      const m = /^-\t-\t(.*)$/s.exec(fields[i]);
+      if (!m) continue;
+      const path = m[1] === '' ? fields[(i += 2)] : m[1]; // rename: the new path is two fields on
+      if (path && /\.(?:(?:c|m)?(?:j|t)sx?|vue|svelte|json)$/i.test(path)) binaries.push(path);
+    }
+    for (const batch of chunkFiles(binaries)) parse(git(root, [...diffArgs, '--text', base, '--', ...batch]));
+  }
+  for (const f of git(root, [...q, 'ls-files', '-o', '--exclude-standard']).split('\n')) if (f) out.set(f, 'all');
+  for (const f of out.keys()) if (f.startsWith('.eh/')) out.delete(f);
+  return out;
+}
+
+// True when an error at file:line is on a line the run changed (see changedLines). An error without a line (rare: a
+// file-level problem) counts whenever the file changed at all.
+export function onChangedLine(lines, file, line) {
+  const set = lines.get(file);
+  if (!set) return false;
+  if (set === 'all') return true;
+  return line == null ? set.size > 0 : set.has(line);
+}
+
 // Git tree id of the whole working tree (tracked + untracked, minus ignored), without touching the real index:
 // a copy of the index takes the changes, so only changed files are re-hashed. Lets code review diff round against round.
 export function worktreeTree(root) {
@@ -266,7 +325,7 @@ export function mdSection(md, name) {
 
 // Paths of one run's artifacts. Module docs paths come from the config.
 // A pr-fix run keeps everything in the run folder: its spec plays the design, its triage the decisions file
-// (so baseline, gate, guard and the shared agents work unchanged), and nothing is bundled into docs/.
+// (so gate, guard and the shared agents work unchanged), and nothing is bundled into docs/.
 export function runPaths(root, config, state) {
   const run = runDir(root, state.id);
   const docs = state.modules?.primary ? config.modules[state.modules.primary]?.docs : null;
@@ -277,7 +336,6 @@ export function runPaths(root, config, state) {
   return {
     run,
     prompt: join(run, 'prompt.md'),
-    baseline: join(run, 'baseline.json'),
     locks: join(run, 'locks.json'),
     red: join(run, 'red.md'),
     checklist: join(run, 'checklist.md'),

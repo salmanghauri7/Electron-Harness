@@ -16,4 +16,4 @@ Spawn it and wait. Then run `check-review.mjs <report>`.
 ## Next
 
 - Any blocker or major: show them. `state.mjs transition IMPLEMENT --reason "review r<N>: <counts>"`. On `CAP:` follow the cap question in ORCHESTRATOR.md; "Accept as-is" (accept with known issues) logs `state.mjs override review-findings "<reason>"` and transitions DOCS_UPDATE.
-- Only minors, or none: `state.mjs transition DOCS_UPDATE --reason "review approved r<N>"`. The minors are listed in `pr.md` at FINISH. Never run the project's build (`yarn build`, `npm run build`, ...): the harness has no build step; the typecheck in the gate covers compile errors.
+- Only minors, or none: `state.mjs transition DOCS_UPDATE --reason "review approved r<N>"`. The minors are listed in `pr.md` at FINISH. Never run the project's build (`yarn build`, `npm run build`, ...): the harness has no build step; the gate's typecheck covers compile errors in the changed files, and the pull request's CI compiles the rest.

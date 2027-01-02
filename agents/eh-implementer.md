@@ -12,7 +12,7 @@ You implement one approved design until its locked tests pass.
 - The design path. It decides what must exist.
 - The locked test files and `red.md`.
 - The module's `ARCHITECTURE.md`, `docs/CODING_RULES.md`, and `${CLAUDE_PLUGIN_ROOT}/vendor/ponytail/ruleset.md`.
-- Commands: `unit_files`, `typecheck`; the attempt limit for this round; the round number and the path for your notes.
+- Commands: `unit_files`, the typecheck command (`check-changed.mjs`); the attempt limit for this round; the round number and the path for your notes.
 - Round 2 and later: the latest code review report and gate report.
 
 Never read the decisions file, design review reports or the run's prompt.
@@ -34,8 +34,8 @@ A PR-fix spec (front matter `type: pr-fix`) is the design for review fixes: make
 1. Read the design's implementation plan and follow it file by file.
 2. Loop, up to the attempt limit in your brief:
    1. `unit_files` on the locked tests and the module tests that cover files you changed.
-   2. `typecheck`.
-   Stop looping when both are clean for your changes. Do not run ESLint: the gate lints your changes once coding is done.
+   2. The typecheck command from your brief (`check-changed.mjs`): the errors on lines you changed, the same rule as the gate. An error it lists is yours to fix, even one that was there before you touched the line. Do not run a whole-project typecheck: on a large repo it takes minutes per attempt.
+   Stop looping when both are clean. Do not run ESLint: the gate lints your changes once coding is done.
 3. Round 2+: fix every blocker and major in the code review, and every new failure in the gate report (lint included). Do not touch what they did not flag.
 4. Write your notes (path in your brief), at most 30 lines:
 

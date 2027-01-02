@@ -56,11 +56,10 @@ R-031
 
 Run `pr-fix.mjs check spec`. Fix every error. It prints `tests` (any test work) and `source` (the plan names files).
 
-## Baseline and next
+## Next
 
-1. No `baseline.json` yet: `baseline.mjs` (lint and related tests of the plan files, plus the typecheck started at TRIAGE). Show its one-line summary. If it refuses because code already changed, show the files and ask the user how to proceed.
-2. Tell the user in at most 4 lines: the comments being fixed (C-ids by kind), the ACs, and where it goes next. Do not ask.
-3. `tests` true: `state.mjs transition TESTS_FIRST --reason "spec ready"`. Otherwise: `locks.mjs lock --no-tests` (locks existing mocks and fixtures), then `state.mjs transition IMPLEMENT --reason "spec ready, no test work"`. Continue.
+1. Tell the user in at most 4 lines: the comments being fixed (C-ids by kind), the ACs, and where it goes next. Do not ask.
+2. `tests` true: `state.mjs transition TESTS_FIRST --reason "spec ready"`. Otherwise: `locks.mjs lock --no-tests` (locks existing mocks and fixtures), then `state.mjs transition IMPLEMENT --reason "spec ready, no test work"`. Continue.
 
 ## Amend mode
 

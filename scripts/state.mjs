@@ -177,8 +177,10 @@ export function setKey(root, dotted, value) {
   const state = loadState(root);
   const keys = dotted.split('.');
   if (PROTECTED_KEYS.includes(keys[0])) throw new Error(`${keys[0]} is changed only by init/transition`);
-  if (keys[0] === 'base_commit' && existsSync(join(runDir(root, state.id), 'baseline.json'))) {
-    throw new Error('base_commit is fixed once baseline.json exists: the baseline, the test locks and the gate all compare against it');
+  // From TESTS_FIRST on, tests and code are being written: the test locks and the gate's changed lines are counted from
+  // base_commit, so moving it would hand the run's own changes to the base (or the base's to the run).
+  if (keys[0] === 'base_commit' && state.phase_history?.some((h) => ['TESTS_FIRST', 'IMPLEMENT'].includes(h.to))) {
+    throw new Error('base_commit is fixed once the run reaches TESTS_FIRST or IMPLEMENT: the test locks and the gate compare against it');
   }
   // The guard may be turned off and on (cap question, /eh:resume), but every change is logged so it shows in pr.md.
   if (keys[0] === 'guard_off' && Boolean(value) !== Boolean(state.guard_off)) {

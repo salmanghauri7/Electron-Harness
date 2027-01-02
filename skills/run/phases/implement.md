@@ -6,7 +6,7 @@ Goal: the locked tests pass, following the design with minimal, reused code. Rou
 
 - Design path; `paths.locks` (locked files) and `paths.red`.
 - Touched modules' `ARCHITECTURE.md`, `docs/CODING_RULES.md`, `PLUGIN/vendor/ponytail/ruleset.md`.
-- Commands: `unit_files`, `typecheck` (no lint: the gate lints once coding is done). Attempt limit: `limits.attempts_per_round`.
+- Commands: `unit_files`, and `node PLUGIN/scripts/check-changed.mjs` for the typecheck (the gate's own rule: errors on the lines the run changed; far faster than a whole-project `typecheck`). No lint: the gate lints once coding is done. Attempt limit: `limits.attempts_per_round`.
 - Round `N` and notes path `paths.implNotes(N)`.
 - Round 2+: the latest code review (`paths.codeReview(N-1)`) and gate report (`paths.gate(N-1)`), whichever exist.
 

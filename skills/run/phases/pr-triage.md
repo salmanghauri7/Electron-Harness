@@ -8,12 +8,11 @@ Run `worktree.mjs create --branch <state.pr.head>`. If install fails, show the o
 
 ## 1. Setup (first time in this phase)
 
-1. `baseline.mjs typecheck --detach`: the typecheck of the untouched code runs in the background while you triage. Don't wait for it.
-2. Code index for this folder. Note the project name from `index_status` for the `PROJECT:` line of every brief.
+1. Code index for this folder. Note the project name from `index_status` for the `PROJECT:` line of every brief.
    - Not indexed: `index_repository` (`mode: full`), poll until ready, `index-check.mjs record`.
    - Indexed: `index-check.mjs diff`. `stored` null or `changed` empty → `index-check.mjs record`. `changed` null (stored unreachable) → treat as stale. Otherwise `check_index_coverage` with `paths: <changed>`: all fresh → record; any stale (or stale assumed) → `index_repository` (`mode: "fast", async: true`), don't poll (graph queries return nothing until it catches up), don't record. `record` means "the index is built at HEAD", which is not true yet; if the job fails or is cancelled, a recorded HEAD would hide the changed files from every later run. Section 6 checks the job once and records only if it succeeded.
-3. Read: `paths.prompt` (the comments, numbered C-1..C-n), `paths.comments` (`pr-comments.json`: thread ids, URLs, outdated flags), `docs/CODING_RULES.md`.
-4. Modules: map the commented file paths to modules with the `modules.<name>.paths` globs in `eh.config.json` (a fact, no question). `state.mjs set modules '{"primary":"<module with most comments>","others":[...],"new":[]}'`. No file in any module: leave `primary` null. Read the `ARCHITECTURE.md`, `DECISIONS.md` and `decisions/` of those modules where they exist.
+2. Read: `paths.prompt` (the comments, numbered C-1..C-n), `paths.comments` (`pr-comments.json`: thread ids, URLs, outdated flags), `docs/CODING_RULES.md`.
+3. Modules: map the commented file paths to modules with the `modules.<name>.paths` globs in `eh.config.json` (a fact, no question). `state.mjs set modules '{"primary":"<module with most comments>","others":[...],"new":[]}'`. No file in any module: leave `primary` null. Read the `ARCHITECTURE.md`, `DECISIONS.md` and `decisions/` of those modules where they exist.
 
 Resumed run with `triage.md` present: read it and continue from the comments that have no row, no plan, or an empty Agreed.
 
