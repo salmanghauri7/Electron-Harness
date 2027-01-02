@@ -13,7 +13,6 @@ import { configHealth } from '../scripts/doctor.mjs';
 import { runPaths, pluginVersion } from '../scripts/lib.mjs';
 import { runGate } from '../scripts/gate.mjs';
 import { lock } from '../scripts/locks.mjs';
-import { takeBaseline, detachTypecheck } from '../scripts/baseline.mjs';
 import { buildPr } from '../scripts/pr-summary.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -62,7 +61,7 @@ function repo(cfg = config()) {
   return dir;
 }
 
-// A run at GATE: one locked test, a changed source file, an empty baseline.
+// A run at GATE: one locked test, a changed source file.
 function gateRun(cfg) {
   const root = repo(cfg);
   initRun(root, { id: 'r1', type: 'fix', title: 't' });
@@ -71,7 +70,6 @@ function gateRun(cfg) {
   writeFileSync(join(root, 'src/renderer/notes/total.test.ts'), 'test("AC-1", () => {});\n');
   lock(root, cfg, state);
   writeFileSync(join(root, 'src/renderer/notes/total.ts'), 'export const total = 2;\n');
-  writeFileSync(runPaths(root, cfg, state).baseline, JSON.stringify({ files: [], lint: [], typecheck: [], unit: [] }));
   return { root, state };
 }
 
@@ -239,32 +237,4 @@ test('gate: in a JS repo (no typecheck command) an object gate.command still rep
   assert.equal(r.checks.typecheck, 'skipped');
   assert.equal(r.checks.lint, 'ok');
   assert.equal(r.pass, true, JSON.stringify(r.new_failures));
-});
-
-test('baseline: a check the repo gate decides is not taken; without gate.command the baseline is unchanged', async () => {
-  const design = '## Detailed Implementation Plan\n#### 1. `src/renderer/notes/total.ts` (Modify)\n';
-  const start = (cfg) => {
-    const root = repo(cfg);
-    initRun(root, { id: 'r1', type: 'fix', title: 't' });
-    setKey(root, 'modules', { primary: 'notes', others: [], new: [] });
-    mkdirSync(join(root, 'docs/notes/designs'), { recursive: true });
-    writeFileSync(join(root, 'docs/notes/designs/r1.md'), design);
-    return { root, state: loadState(root) };
-  };
-  const all = config({ gate: { command: 'yarn gate' } }, loud);
-  const a = start(all);
-  detachTypecheck(a.root, all, a.state);
-  assert.equal(JSON.parse(readFileSync(join(runPaths(a.root, all, a.state).run, 'baseline-typecheck.json'), 'utf8')).status, 'done', 'no background typecheck started');
-  const said = spawnSync(process.execPath, [join(plugin, 'scripts', 'baseline.mjs'), 'typecheck', '--detach'], { cwd: a.root, encoding: 'utf8' });
-  assert.equal(said.status, 0, said.stderr);
-  assert.equal(said.stdout, 'baseline typecheck: not taken, the repo\'s gate.command decides the typecheck\n', 'SETUP does not claim a background typecheck');
-  const b = await takeBaseline(a.root, all, a.state);
-  assert.deepEqual([b.lint, b.typecheck, b.unit], [[], [], []], 'the loud harness commands did not run');
-  assert.deepEqual(b.replaced_by_gate_command, ['lint', 'typecheck', 'unit']);
-
-  const plain = config({}, { lint_files: `${node('process.exit(0)')} {files}`, typecheck: node("console.log('src/a.ts(1,2): error TS1: boom');process.exit(1)"), unit_related: `${node('0')} {files}` });
-  const p = start(plain);
-  const pb = await takeBaseline(p.root, plain, p.state);
-  assert.deepEqual(pb.typecheck, ['src/a.ts|TS1|boom']);
-  assert.equal('replaced_by_gate_command' in pb, false);
 });

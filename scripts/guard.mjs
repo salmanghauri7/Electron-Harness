@@ -3,7 +3,7 @@
 // Reads: eh agents and EGM reviewers may not read the files their phase must not see.
 // Shell: subagents may not run the harness commands that change the run; nobody changes locked tests or the run's
 // control files through the shell; subagents may not read their hidden files through it.
-// Control files (state, locks, baseline, gate results) are written only by the harness scripts, through no tool at all;
+// Control files (state, locks, gate results) are written only by the harness scripts, through no tool at all;
 // the plugin's own files are changed by nobody during a run.
 import { homedir } from 'node:os';
 import { isAbsolute, relative, resolve } from 'node:path';
@@ -106,12 +106,12 @@ function readDeny(t, agent, isEh) {
 
 // ponytail: shell detection covers the usual forms (a named path with redirection, tee, sed -i, mv, rm, git checkout, Set-Content, ...), not every possible bypass (globs, cd then a bare name, an inline script); the gate's lock check still catches test edits.
 // Harness commands that change the run or re-bless tests: only the orchestrator (main session) runs them.
-const CONTROL_CMD = /\b(?:state\.mjs["']?\s+(?:init|set|transition|override)|locks\.mjs["']?\s+(?:lock|relock)|pr-fix\.mjs["']?\s+start|worktree\.mjs|baseline\.mjs|gate\.mjs)\b/i;
+const CONTROL_CMD = /\b(?:state\.mjs["']?\s+(?:init|set|transition|override)|locks\.mjs["']?\s+(?:lock|relock)|pr-fix\.mjs["']?\s+start|worktree\.mjs|gate\.mjs)\b/i;
 // Commands that write, move or delete the files they name (POSIX and PowerShell). Redirection is matched against its target instead.
 const SHELL_WRITE = /(?:^|[\s;&|(])(?:tee|truncate|mv|cp|rm|del|patch|set-content|add-content|out-file|remove-item|move-item|copy-item)(?=\s)|(?:^|[\s;&|(])(?:sed|perl)\b[^|;&\n]*\s-(?:[a-z]*i|-in-place)|\bgit\s+(?:checkout|restore|apply|stash)\b|\s--(?:fix|write)\b/i;
-// The run's control files: only the harness scripts write them (base-lint.json is the gate's list of allowed lint failures).
-const CONTROL_FILE = /\.eh[\\/]+(?:active|runs[\\/]+[^\\/\s"'`]+[\\/]+(?:state|locks|baseline|baseline-typecheck|base-lint|gate-r\d+)\.json)(?![\w.-])/i;
-const controlReason = (f) => `EH guard: ${f} is written only by the harness scripts (state.mjs, locks.mjs, baseline.mjs, gate.mjs), never by hand or through the shell.`;
+// The run's control files: only the harness scripts write them.
+const CONTROL_FILE = /\.eh[\\/]+(?:active|runs[\\/]+[^\\/\s"'`]+[\\/]+(?:state|locks|gate-r\d+)\.json)(?![\w.-])/i;
+const controlReason = (f) => `EH guard: ${f} is written only by the harness scripts (state.mjs, locks.mjs, gate.mjs), never by hand or through the shell.`;
 // Run files another actor owns: only the owner writes them (null: only a script), through the shell and the write tools alike.
 const runFile = (name) => new RegExp(`\\.eh[\\\\/]+runs[\\\\/]+[^\\\\/\\s"'\`]+[\\\\/]+${name}(?![\\w.-])`, 'i');
 const OWNED = [
@@ -339,7 +339,7 @@ export function decide({ root, config, state, lockedFiles = [], payload, pluginR
   if (SHELL_TOOLS.includes(tool)) {
     const cmd = input.command ?? '';
     if (payload.agent_type && controlCommand(cmd)) {
-      return { allow: false, reason: `EH guard: ${actor} may not run harness commands that change the run (state.mjs init/set/transition/override, locks.mjs lock/relock, worktree.mjs, pr-fix.mjs start, baseline.mjs, gate.mjs). The orchestrator runs them; say what you need in your final message.` };
+      return { allow: false, reason: `EH guard: ${actor} may not run harness commands that change the run (state.mjs init/set/transition/override, locks.mjs lock/relock, worktree.mjs, pr-fix.mjs start, gate.mjs). The orchestrator runs them; say what you need in your final message.` };
     }
     const fixed = shellFixedRules(cmd, payload, actor, root, pluginRoot);
     if (fixed) return fixed;

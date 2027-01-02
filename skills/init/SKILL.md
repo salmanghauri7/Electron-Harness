@@ -53,7 +53,7 @@ The harness never auto-picks modules. It gathers evidence and the user names the
 No dry runs here: the commands are shown with `eh.config.json` in step 7, and `/eh:doctor` checks each one resolves.
 
 1. **Package manager**: read the lockfile (`yarn.lock`, `pnpm-lock.yaml`, `bun.lockb`, `package-lock.json`). Fill `install` with the frozen-lockfile form for that manager.
-2. **Language**: `typecheck` is populated only when the repo has `tsconfig.json`. Otherwise leave `typecheck` unset and say "Pure JavaScript: typecheck is skipped." The gate and baseline branch on whether the key exists.
+2. **Language**: `typecheck` is populated only when the repo has `tsconfig.json`. Otherwise leave `typecheck` unset and say "Pure JavaScript: typecheck is skipped." The gate branches on whether the key exists.
 3. **Test runner**: the harness is runner-agnostic. Detect what the repo uses by package.json dev deps and config files, in this order:
    - Jest (`jest` dep, `jest.config.*`, `"jest"` key).
    - Vitest (`vitest` dep, `vitest.config.*`).
@@ -84,7 +84,7 @@ Skip this whole step when the user chose to go without ESLint (step 4); say "No 
 3. Read `${CLAUDE_PLUGIN_ROOT}/templates/eslint-electron-preset.cjs`. For each preset entry, check the saved rules: if the repo already restricts the same import or syntax for that process, skip that entry. Add only what is missing.
 4. Copy the preset to the repo root as `eslint-electron-preset.cjs` (trim entries you skipped) and wire it in: legacy config gets one `overrides` block per process (`files` = that process's globs, `excludedFiles` = its `!` globs); flat config gets one block per process (`files` = its globs, `ignores` = its `!` globs). The preset's `files` entries cover both `.js`/`.jsx` and `.ts`/`.tsx`, so it applies to JavaScript-only repos too. When the repo already configures `no-restricted-imports` or `no-restricted-syntax` for the same files, merge the option lists into one entry: a later block replaces an earlier one entirely, which would silently drop the repo's own restrictions. Merge only from rules that are on (severity warn or error) in the saved rules. A rule that is off can still carry options (for example Airbnb's `for..of` ban under `no-restricted-syntax`); those are inactive, and copying them into an enabled entry would switch them on.
 5. Save the rules again to `eslint-after-<process>.json` and run `eslint-check.mjs compare <before> <after>` for each process. It must pass: never remove or weaken an existing rule.
-6. Run `lint_files` on each process's files and report how many new violations the preset finds. They are existing code; the run baseline absorbs them. Ask: Keep the preset / Drop it.
+6. Run `lint_files` on each process's files and report how many new violations the preset finds. They are existing code: a run's gate reports one only when the run changes its line, and then the run fixes it. Ask: Keep the preset / Drop it.
 
 ## 6. PR provider and models
 

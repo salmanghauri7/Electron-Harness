@@ -14,7 +14,7 @@ import { matchesGlobs, loadDecisions, parseRunDecisions, decisionIds, isDecision
 import { compareRules } from '../scripts/eslint-check.mjs';
 import { parseRules, atLeast } from '../scripts/doctor.mjs';
 import { cbmAsset, CBM } from '../scripts/deps.mjs';
-import { lint, lintContent } from '../scripts/checks.mjs';
+import { lint } from '../scripts/checks.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tpl = (f) => join(here, '..', 'templates', f);
@@ -55,8 +55,7 @@ test('config: no ESLint = lint and lint_files both left out; one alone is an err
 
 test('lint: skips without lint_files instead of running undefined', async () => {
   const cfg = { commands: {} };
-  assert.deepEqual(await lint(process.cwd(), cfg, ['a.ts']), { fps: [], crashes: [], ms: 0, skipped: true });
-  assert.deepEqual(await lintContent(process.cwd(), cfg, 'a.ts', 'x'), []);
+  assert.deepEqual(await lint(process.cwd(), cfg, ['a.ts']), { errors: [], crashes: [], ms: 0, skipped: true });
 });
 
 test('state: happy path to DONE clears active', () => {

@@ -1,6 +1,6 @@
 # TESTS_FIRST (pr-fix run)
 
-Goal: each bug has a test that fails on today's code, each test comment is done, and every test is locked before the implementer starts. The baseline was taken at SPEC; `baseline.json` must exist (if it is missing and no code changed yet, run `baseline.mjs` first).
+Goal: each bug has a test that fails on today's code, each test comment is done, and every test is locked before the implementer starts.
 
 ## First time in this phase
 

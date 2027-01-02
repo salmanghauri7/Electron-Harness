@@ -12,7 +12,7 @@ from; its knowledge-source features are not included.
 ### Added
 - **Phase changes need evidence** (`scripts/evidence.mjs`): `state.mjs transition` refuses to move on until the step's
   output exists: a final decisions file before DRAFT, a checked design review (every finding resolved before
-  APPROVAL), an approved design before TESTS_FIRST, `baseline.json` and `locks.json` before IMPLEMENT, a passing gate
+  APPROVAL), an approved design before TESTS_FIRST, `locks.json` before IMPLEMENT, a passing gate
   before CODE_REVIEW, a clean code review before DOCS_UPDATE / REPLIES. The error names the command that produces the
   missing piece.
 - **A passing gate counts only for the code it checked**: a source or test change after the gate blocks CODE_REVIEW
@@ -38,22 +38,37 @@ from; its knowledge-source features are not included.
 - CI runs every `tests/*.test.mjs` file.
 
 ### Changed
+- **The gate has no baseline; it checks the lines the run changed.** An ESLint or TypeScript error on a line the run
+  added or changed (from `git diff -U0 <base_commit>`; a new file is all changed lines) fails the gate, even when it was
+  there before: the run touched the line, so it fixes it. Errors on other lines, and in files the run did not touch,
+  are not checked; the pull request's CI compares whole projects. A test that fails twice fails the gate (an existing
+  test that passes on the re-run is still listed as flaky). `baseline.mjs`, the SETUP and TRIAGE background typecheck
+  and the TESTS_FIRST / SPEC baseline step are gone, and `baseline.json` is no longer needed before IMPLEMENT.
+- **The typecheck checks only the changed files** when `commands.typecheck` is a plain `tsc` run: the repo's own
+  TypeScript loads the program and type-checks just those files (`tsc-changed.mjs`), with the tsconfig's own errors and,
+  when declarations are on, declaration errors, as `tsc --noEmit` reports them. On a 2,600-file project, 8 changed files
+  took 17 to 45 s against 2.7 to 3.6 minutes for the whole project (the range is machine load); the time grows with the
+  number of changed files. Any other typecheck command (a package script, `vue-tsc`, project references) still runs on
+  the whole project whenever any file changed, and its errors are placed on the changed files (paths printed from a
+  package folder or behind a workspace prefix included) and filtered to the changed lines.
+- **The implementer checks types the same way** (`check-changed.mjs`), instead of a whole-project typecheck per attempt.
+- `base_commit` is fixed once the run reaches TESTS_FIRST or IMPLEMENT (it was: once `baseline.json` existed).
 - **The guard checks shell commands too**: writes, moves and deletes of locked tests, run control files and the
   config (redirects, `tee`, `sed -i`, `mv`, `rm`, `git checkout`, `Set-Content`, ...), and reads of files a subagent may
   not see. Commands are split on `;`, `&&`, `||`, `|` and a single `&`, ignoring separators inside quotes.
 - **Git and GitHub writes are blocked during a run**: commit, push, pull, merge, rebase, reset, clean, switch, branch
   checkout, stash, branch and tag changes, and `gh pr create/merge/checkout` or `gh api` writes. Read-only commands work.
-- **Run control files** (`state.json`, `locks.json`, baseline, gate results, `base-lint.json`) are written only by the
+- **Run control files** (`state.json`, `locks.json`, gate results) are written only by the
   harness scripts. The code review report, `red.md` and `checklist.md` are written only by their owner.
 - **Only the main session runs the commands that change a run** (`state.mjs init/set/transition/override`,
-  `locks.mjs lock/relock`, `worktree.mjs`, `pr-fix.mjs start`, `baseline.mjs`, `gate.mjs`), even when the subcommand is
+  `locks.mjs lock/relock`, `worktree.mjs`, `pr-fix.mjs start`, `gate.mjs`), even when the subcommand is
   quoted or comes after an option.
 - **The plugin's own files are read-only during a run** (only when the plugin lives outside the repo).
 - **A broken, renamed or deleted config no longer switches the guard off**: it locks down until the config is fixed.
 - **Unknown config keys are warnings**, not errors; a wrong value on a known key is still an error.
 - **Review reports**: a blocker or major finding without a location or reference is an error the reviewer fixes;
   only a minor one is dropped.
-- `state.mjs set` can't change the run's `type` or `trivial` flag, nor `base_commit` once `baseline.json` exists;
+- `state.mjs set` can't change the run's `type` or `trivial` flag, nor `base_commit` once the run reaches TESTS_FIRST;
   turning the guard off or on is logged as an override.
 - Locking again keeps the first lock time and records which files changed.
 - `ARCHITECTURE.md` points at code by file and name, never by line number; `check-docs.mjs` fails on line references.

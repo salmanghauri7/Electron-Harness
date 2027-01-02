@@ -1,9 +1,11 @@
-// Shared lint / typecheck / unit runners for baseline and gate.
-// Every failure becomes a stable fingerprint string so baseline and gate results can be compared.
-import { existsSync, readFileSync, rmSync, mkdtempSync } from 'node:fs';
+// Shared lint / typecheck / unit runners for the gate.
+// Lint and typecheck errors come back with their file and line, so the gate can keep the ones on lines the run
+// changed. Each also gets a readable fingerprint string (fp) for the gate report.
+import { existsSync, readFileSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, isAbsolute } from 'node:path';
-import { runCmd, runCmdAsync, chunkFiles, quoteFiles, rel, matchesGlobs, mdSection, runPaths } from './lib.mjs';
+import { join, isAbsolute, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runCmdAsync, chunkFiles, quoteFiles, rel, matchesGlobs, mdSection, runPaths } from './lib.mjs';
 
 export const LINTABLE = /\.(c|m)?(j|t)sx?$/;
 const ANSI = /\x1b\[[0-9;]*m/g;
@@ -15,18 +17,20 @@ function tmpFile(name) {
 }
 const readJsonIf = (p) => { try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return null; } };
 const relPath = (root, p) => rel(root, isAbsolute(p) ? p : join(root, p));
+const error = (file, line, what) => ({ file, line, fp: `${file}${line == null ? '' : `:${line}`}|${what}` });
 
-function lintJsonToFps(root, json) {
-  const fps = [];
-  for (const f of json) for (const m of f.messages ?? []) if (m.severity === 2) fps.push(`${relPath(root, f.filePath)}|${m.ruleId ?? 'parse'}|${m.message}`);
-  return fps;
+function lintJsonToErrors(root, json) {
+  const out = [];
+  for (const f of json) for (const m of f.messages ?? []) if (m.severity === 2) out.push(error(relPath(root, f.filePath), m.line ?? null, `${m.ruleId ?? 'parse'}|${m.message}`));
+  return out;
 }
 
 export const hasLint = (config) => Boolean(config.commands.lint_files);
 
-// ESLint on files. Returns { fps, crashes, ms, skipped }. Skips when the repo has no ESLint (no lint_files).
+// ESLint on files. Returns { errors: [{ file, line, fp }], crashes, ms, skipped }. Skips when the repo has no ESLint
+// (no lint_files).
 export async function lint(root, config, files) {
-  const out = { fps: [], crashes: [], ms: 0, skipped: !hasLint(config) };
+  const out = { errors: [], crashes: [], ms: 0, skipped: !hasLint(config) };
   if (out.skipped) return out;
   for (const batch of chunkFiles(files.filter((f) => LINTABLE.test(f) && existsSync(join(root, f))))) {
     const t = tmpFile('lint.json');
@@ -34,36 +38,99 @@ export async function lint(root, config, files) {
     out.ms += r.ms;
     const json = readJsonIf(t.path);
     t.done();
-    if (json) out.fps.push(...lintJsonToFps(root, json));
+    if (json) out.errors.push(...lintJsonToErrors(root, json));
     else if (r.code !== 0) out.crashes.push(`lint-crash|${batch[0]}|${tail(r.out, 3)}`);
   }
   return out;
 }
 
-// ESLint on a file's content at the base commit, via stdin (never touches the working tree).
-export async function lintContent(root, config, file, content) {
-  if (!hasLint(config)) return [];
-  const t = tmpFile('lint.json');
-  const r = await runCmdAsync(`${config.commands.lint_files.replace('{files}', `--stdin --stdin-filename "${file}"`)} --format json --output-file "${t.path}"`, root, content);
-  const json = readJsonIf(t.path);
-  t.done();
-  return json ? lintJsonToFps(root, json) : r.code === 0 ? [] : null;
-}
-
 export const hasTypecheck = (config) => Boolean(config.commands.typecheck);
 
-// Typecheck. tsc formats: "file(1,2): error TS123: msg" and pretty "file:1:2 - error TS123: msg".
-// Skips when the repo has no typecheck command (pure JS, no tsconfig).
-export async function typecheck(root, config) {
-  if (!hasTypecheck(config)) return { fps: [], ms: 0, code: 0, skipped: true };
-  const r = await runCmdAsync(config.commands.typecheck, root);
-  const fps = [];
-  for (const line of r.out.replace(ANSI, '').split(/\r?\n/)) {
+// The tsc arguments of a typecheck command that is a plain tsc run (`tsc ...`, `npx tsc ...`, `yarn tsc ...`,
+// `pnpm exec tsc ...`, `node_modules/.bin/tsc ...`), else null: a package script, another checker (vue-tsc), or a
+// command with shell operators keeps running as written.
+export function tscArgs(cmd) {
+  const m = /^\s*(?:npx\s+(?:(?:--no-install|--yes|-y)\s+)*|yarn\s+(?:run\s+)?|pnpm\s+(?:exec\s+)?|bunx\s+|(?:\.[\\/])?node_modules[\\/]\.bin[\\/])?tsc(?:\.cmd)?(?=\s|$)(.*)$/.exec(cmd ?? '');
+  if (!m || /[&|;<>`$()]/.test(m[1])) return null;
+  return [...m[1].matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((x) => x[1] ?? x[2] ?? x[3]);
+}
+
+const TSC_WORKER = join(dirname(fileURLToPath(import.meta.url)), 'tsc-changed.mjs');
+const TSC_HEAP_MB = 4096; // a large project's program does not fit Node's default heap
+
+// tsc output lines: "file(1,2): error TS123: msg" and pretty "file:1:2 - error TS123: msg".
+function tscOutputToErrors(root, out) {
+  const errors = [];
+  for (const line of out.replace(ANSI, '').split(/\r?\n/)) {
     const m = /^(.+?)(?:\((\d+),(\d+)\)|:(\d+):(\d+))\s*-?\s*:?\s*error (TS\d+): (.*)$/.exec(line.trim());
-    if (m) fps.push(`${relPath(root, m[1])}|${m[6]}|${m[7].trim()}`);
+    if (m) errors.push(error(relPath(root, m[1]), Number(m[2] ?? m[4]), `${m[6]}|${m[7].trim()}`));
   }
-  if (r.code !== 0 && fps.length === 0) fps.push(`typecheck-failed|${tail(r.out, 3)}`);
-  return { fps, ms: r.ms, code: r.code };
+  return errors;
+}
+
+// Where a command-mode error belongs among the changed files. A checker run from a package folder prints paths relative
+// to it (packages/web: "src/a.ts"), a workspace runner prefixes each line ("web:typecheck: src/a.ts"), and on Windows
+// and macOS the case may differ from git's. Returns the changed file's path, the path as printed when it is a file of
+// the repo (then it is not a changed one), or { ambiguous } when several changed files end with it.
+function placeOf(root, printed, changed) {
+  const lower = new Map(changed.map((f) => [f.toLowerCase(), f]));
+  if (lower.has(printed.toLowerCase())) return lower.get(printed.toLowerCase());
+  const bare = printed.split(/\s+/).pop();
+  if (lower.has(bare.toLowerCase())) return lower.get(bare.toLowerCase());
+  if (existsSync(join(root, printed))) return printed;
+  const hits = changed.filter((f) => f.toLowerCase().endsWith(`/${bare.toLowerCase()}`));
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) return { ambiguous: hits };
+  return printed;
+}
+
+const TSCONFIG = /(^|\/)tsconfig[^/]*\.json$/i;
+
+// Typecheck of the given (changed) files. Returns { errors: [{ file, line, fp }], crashes, ms, mode, skipped, ... }.
+// mode "files": only these files are checked, through the repo's TypeScript (tsc-changed.mjs), when commands.typecheck
+// is a plain tsc run; a changed tsconfig is passed too, for the errors on its own lines. mode "command":
+// commands.typecheck runs as written, on the whole project (another checker such as vue-tsc, a package script, project
+// references, no typescript package), whenever any file changed; its errors are all returned, placed on the changed
+// files where they belong (placeOf), and the caller keeps the ones it wants. Skips when the repo has no typecheck
+// command (pure JS, no tsconfig); mode "none" when nothing it could check changed.
+export async function typecheck(root, config, files) {
+  if (!hasTypecheck(config)) return { errors: [], crashes: [], ms: 0, skipped: true };
+  const present = files.filter((f) => existsSync(join(root, f)));
+  const cmd = config.commands.typecheck;
+  const args = tscArgs(cmd);
+  let fallback = args ? null : 'commands.typecheck is not a plain tsc run';
+  if (args) {
+    const targets = present.filter((f) => LINTABLE.test(f) || TSCONFIG.test(f));
+    if (!targets.length) return { errors: [], crashes: [], ms: 0, mode: 'none' };
+    const dir = mkdtempSync(join(tmpdir(), 'eh-tsc-'));
+    try {
+      const input = join(dir, 'in.json');
+      const output = join(dir, 'out.json');
+      writeFileSync(input, JSON.stringify({ root, args, files: targets }));
+      const r = await runCmdAsync(`"${process.execPath}" --max-old-space-size=${TSC_HEAP_MB} "${TSC_WORKER}" "${input}" "${output}"`, root);
+      const res = readJsonIf(output);
+      if (!res) return { errors: [], crashes: [`typecheck-crash|exit ${r.code}${r.out.trim() ? `: ${tail(r.out, 3)}` : ''}`], ms: r.ms, mode: 'files' };
+      if (res.crash) return { errors: [], crashes: [`typecheck-crash|${res.crash}`], ms: r.ms, mode: 'files' };
+      if (!res.fallback) {
+        const checked = targets.filter((f) => LINTABLE.test(f)).length - res.not_in_program.length;
+        return { errors: res.errors.map((e) => error(e.file, e.line, `${e.code}|${e.message}`)), crashes: [], ms: r.ms, mode: 'files', checked, not_in_program: res.not_in_program };
+      }
+      fallback = res.fallback;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  if (!present.length) return { errors: [], crashes: [], ms: 0, mode: 'none' };
+  const r = await runCmdAsync(cmd, root);
+  const errors = [];
+  const crashes = [];
+  for (const e of tscOutputToErrors(root, r.out)) {
+    const at = placeOf(root, e.file, present);
+    if (at?.ambiguous) crashes.push(`typecheck-unplaced|${e.fp} (the path matches several changed files: ${at.ambiguous.join(', ')})`);
+    else errors.push(at === e.file ? e : error(at, e.line, e.fp.slice(e.fp.indexOf('|') + 1)));
+  }
+  if (r.code !== 0 && errors.length === 0 && crashes.length === 0) crashes.push(`typecheck-failed|${tail(r.out, 3)}`);
+  return { errors, crashes, ms: r.ms, mode: 'command', why_command: fallback };
 }
 
 export function runnerOf(cmd) {

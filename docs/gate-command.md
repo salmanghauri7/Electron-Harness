@@ -4,8 +4,8 @@ Since plugin 0.2.0 the GATE phase can hand lint, typecheck and tests to your rep
 scripts developers and CI run. Each check is then defined once, in the repository, instead of a second time inside
 the harness.
 
-Without `gate.command` nothing changes: the harness runs its own lint, typecheck and related tests against the run's
-baseline, as before.
+Without `gate.command` the harness runs its own checks: lint and typecheck on the changed files, where every error on
+a line the run changed fails the gate, and the related and locked tests.
 
 ## Configuration
 
@@ -49,9 +49,8 @@ a gate that could not run is never a pass.
 | Part | Without `gate.command` | With `gate.command` |
 |---|---|---|
 | Lock check (locked tests unchanged, none deleted) | `gate.mjs` | `gate.mjs`, unchanged |
-| Lint, typecheck, tests | The harness's own checks against the run's baseline | The repo command for each check it names, judged by its exit code |
+| Lint, typecheck, tests | The harness's own checks on the changed files and lines | The repo command for each check it names, judged by its exit code |
 | Locked and changed test files | Part of the harness's unit check | Still run by the harness as the check `locked_tests` when the repo command runs the tests, after that command finishes. A test file that reports no test, and a new test that passes only on a re-run, still fail |
-| Run baseline (`baseline.mjs`) | Lint, related tests, typecheck | Only the checks the harness still runs. The others are listed as `replaced_by_gate_command` in `baseline.json`; the SETUP typecheck is not started when the repo decides the typecheck |
 | A passing result counts only for the code it checked | `gate.mjs` records the tree; `state.mjs` refuses a transition after a change | Unchanged |
 | Overrides (`gate-fail`) | The user can accept a failed gate | Unchanged |
 

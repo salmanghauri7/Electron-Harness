@@ -1,7 +1,7 @@
 // Run: node --test D:/eh/tests/run.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, utimesSync, rmSync, renameSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, utimesSync, rmSync, renameSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,6 @@ import { makeChecklist } from '../scripts/make-checklist.mjs';
 import { chunkFiles, frontMatter, worktreeTree, treeDiff, matchesGlobs, runPaths, filesAtBase, diffCounts } from '../scripts/lib.mjs';
 import { runGate } from '../scripts/gate.mjs';
 import { lock, verify, relock, readLocks } from '../scripts/locks.mjs';
-import { detachTypecheck, takeBaseline } from '../scripts/baseline.mjs';
 import { evidenceProblems } from '../scripts/evidence.mjs';
 import { forbiddenDecisionChanges } from '../scripts/check-docs.mjs';
 import { buildPr } from '../scripts/pr-summary.mjs';
@@ -403,15 +402,17 @@ test('guard: the shell may not change locked tests or control files, nor read hi
     assert.equal(ps(cmd, imp).allow, false, cmd);
   }
   // Control files: written only by the harness scripts.
-  for (const cmd of ["echo '{}' > .eh/runs/r1/state.json", 'rm .eh/active', 'cp /tmp/x .eh/runs/r1/locks.json', 'echo {} > .eh/runs/r1/baseline.json']) {
+  for (const cmd of ["echo '{}' > .eh/runs/r1/state.json", 'rm .eh/active', 'cp /tmp/x .eh/runs/r1/locks.json', 'echo {} > .eh/runs/r1/gate-r2.json']) {
     assert.match(sh(cmd).reason, /written only by the harness scripts/, cmd);
   }
   assert.equal(ps('Set-Content .eh\\runs\\r1\\gate-r1.json \'{"pass":true}\'').allow, false);
   // Harness commands that change the run: main session only.
-  for (const cmd of [node('locks.mjs', 'lock'), node('locks.mjs', 'relock src/a.test.ts'), node('state.mjs', 'set guard_off true'), node('state.mjs', 'transition GATE'), node('state.mjs', 'override gate-fail "x"'), node('gate.mjs', ''), node('baseline.mjs', ''), node('worktree.mjs', 'create --branch b'), node('pr-fix.mjs', 'start 12')]) {
+  for (const cmd of [node('locks.mjs', 'lock'), node('locks.mjs', 'relock src/a.test.ts'), node('state.mjs', 'set guard_off true'), node('state.mjs', 'transition GATE'), node('state.mjs', 'override gate-fail "x"'), node('gate.mjs', ''), node('worktree.mjs', 'create --branch b'), node('pr-fix.mjs', 'start 12')]) {
     assert.match(sh(cmd, imp).reason, /may not run harness commands/, cmd);
     assert.equal(sh(cmd).allow, true, `main session: ${cmd}`);
   }
+  // check-changed.mjs only reads: the implementer runs it while it codes.
+  for (const cmd of [node('check-changed.mjs', ''), node('check-changed.mjs', 'lint')]) assert.equal(sh(cmd, imp).allow, true, cmd);
   // The same commands in another spelling: the subcommand quoted, or after an option.
   for (const cmd of [node('state.mjs', '"set" guard_off true'), node('state.mjs', "'transition' GATE"), node('state.mjs', '"override" gate-fail x'), node('state.mjs', '--reason x transition GATE'),
     node('locks.mjs', '"relock" src/a.test.ts'), node('locks.mjs', "'lock'"), node('pr-fix.mjs', '"start" 12'), 'cd /p/scripts && node state.mjs "set" guard_off true']) {
@@ -445,7 +446,7 @@ test('guard: control files are read-only for every tool; run files other actors 
   const run = (payload) => decide({ root, config, state: loadState(root), lockedFiles: [], payload: { cwd: root, ...payload } });
   const tool = (name, file, agent) => run({ tool_name: name, tool_input: { file_path: join(root, file) }, ...(agent ? { agent_type: agent } : {}) });
   const sh = (command, agent) => run({ tool_name: 'Bash', tool_input: { command }, ...(agent ? { agent_type: agent } : {}) });
-  const control = ['.eh/active', ...['state', 'locks', 'baseline', 'baseline-typecheck', 'base-lint', 'gate-r1', 'gate-r12'].map((f) => `.eh/runs/r1/${f}.json`)];
+  const control = ['.eh/active', ...['state', 'locks', 'gate-r1', 'gate-r12'].map((f) => `.eh/runs/r1/${f}.json`)];
   for (const f of control) {
     for (const agent of [undefined, 'general-purpose', 'eh:eh-implementer', 'eh:eh-codebase-details']) {
       for (const name of ['Write', 'Edit']) {
@@ -455,7 +456,7 @@ test('guard: control files are read-only for every tool; run files other actors 
       }
     }
   }
-  assert.match(sh('echo {} > .eh/runs/r1/base-lint.json', 'eh:eh-implementer').reason, /base-lint.json is written only by the harness scripts/);
+  assert.match(sh('echo {} > .eh/runs/r1/gate-r3.json', 'eh:eh-implementer').reason, /gate-r3.json is written only by the harness scripts/);
   // Files other actors own: not the main session's, nor an unknown subagent's, through any tool.
   for (const f of ['code-r1.md', 'checklist.md', 'red.md']) {
     for (const agent of [undefined, 'general-purpose']) {
@@ -536,7 +537,7 @@ const ordinaryCommands = (dir) => [
   scriptCall(dir, 'state.mjs', 'set modules \'{"primary":"notes","others":[],"new":[]}\''),
   scriptCall(dir, 'locks.mjs', 'lock'), scriptCall(dir, 'locks.mjs', 'verify'), scriptCall(dir, 'locks.mjs', 'relock src/renderer/notes/total.test.ts'),
   scriptCall(dir, 'gate.mjs', ''), `${scriptCall(dir, 'gate.mjs', '')} | tee gate.log`, `${scriptCall(dir, 'gate.mjs', '')} 2>&1 | tee /tmp/gate.log`,
-  scriptCall(dir, 'baseline.mjs', ''), scriptCall(dir, 'baseline.mjs', 'typecheck --detach'),
+  scriptCall(dir, 'check-changed.mjs', ''), scriptCall(dir, 'check-changed.mjs', 'lint'),
   scriptCall(dir, 'check-design.mjs', ''), scriptCall(dir, 'check-design.mjs', '--decisions --final'), scriptCall(dir, 'check-design.mjs', '--small'),
   scriptCall(dir, 'check-review.mjs', '.eh/runs/r1/code-r1.md'), scriptCall(dir, 'check-review.mjs', '--bundle'), scriptCall(dir, 'check-docs.mjs', 'notes'),
   scriptCall(dir, 'make-checklist.mjs', ''), scriptCall(dir, 'pr-summary.mjs', ''),
@@ -687,18 +688,19 @@ test('guard: a command after a single & or inside a process substitution is not 
   assert.equal(sh(`& node.exe ${join(plugin, 'scripts', 'state.mjs')} override gate-fail "Remove-Item the mock later; git push"`, undefined, 'PowerShell').allow, true, 'the PowerShell call operator');
 });
 
-test('state: type never changes, base_commit is fixed once the baseline exists, guard toggles are logged', () => {
+test('state: type never changes, base_commit is fixed once the run reaches TESTS_FIRST, guard toggles are logged', () => {
   const root = repo();
   initRun(root, { id: 'r1', type: 'fix', title: 't' });
   assert.throws(() => setKey(root, 'type', 'pr-fix'), /type is changed only by init/);
+  for (const p of ['SETUP', 'GRILL', 'DRAFT', 'DESIGN_REVIEW', 'RESOLVE', 'APPROVAL']) transition(root, p, {}, config.limits);
   setKey(root, 'base_commit', 'abc');
-  writeFileSync(join(root, '.eh/runs/r1/baseline.json'), '{}');
-  assert.throws(() => setKey(root, 'base_commit', 'def'), /base_commit is fixed once baseline.json exists/);
+  transition(root, 'TESTS_FIRST', {}, config.limits);
+  assert.throws(() => setKey(root, 'base_commit', 'def'), /base_commit is fixed once the run reaches TESTS_FIRST or IMPLEMENT/);
   assert.equal(loadState(root).base_commit, 'abc');
   setKey(root, 'guard_off', true);
   setKey(root, 'guard_off', true);
   setKey(root, 'guard_off', false);
-  assert.deepEqual(loadState(root).overrides.map((o) => [o.kind, o.phase, o.reason]), [['guard-off', 'DOCS_CHECK', 'set by state.mjs set'], ['guard-on', 'DOCS_CHECK', 'set by state.mjs set']]);
+  assert.deepEqual(loadState(root).overrides.map((o) => [o.kind, o.phase, o.reason]), [['guard-off', 'TESTS_FIRST', 'set by state.mjs set'], ['guard-on', 'TESTS_FIRST', 'set by state.mjs set']]);
   setKey(root, 'modules', { primary: 'notes', others: [], new: [] });
   assert.match(buildPr(root, config, loadState(root)), /## Overrides\n- guard-off round 0: set by state.mjs set\n- guard-on round 0/);
 });
@@ -772,8 +774,7 @@ test('evidence: each transition the phase files take passes with its evidence; m
   assert.match(problems('TESTS_FIRST'), /status: amended/);
   writeFileSync(join(designs, 'r1.md'), design().replace('status: draft', 'status: approved'));
   go(root, 'TESTS_FIRST');
-  assert.deepEqual(problems('IMPLEMENT').split('\n'), ['no baseline.json in the run folder: run baseline.mjs', 'no locks.json in the run folder: run locks.mjs lock (locks.mjs lock --no-tests when every AC is manual)']);
-  writeFileSync(join(run, 'baseline.json'), '{}');
+  assert.deepEqual(problems('IMPLEMENT').split('\n'), ['no locks.json in the run folder: run locks.mjs lock (locks.mjs lock --no-tests when every AC is manual)']);
   lock(root, config, loadState(root), { noTests: true });
   go(root, 'IMPLEMENT');
   logOverride(root, 'gate-fail', 'accepted in round 1');
@@ -900,9 +901,8 @@ test('evidence: state.mjs transition refuses without it and names the command th
   const cli = (...args) => spawnSync(process.execPath, [join(plugin, 'scripts', 'state.mjs'), ...args], { cwd: root, encoding: 'utf8' });
   const r = cli('transition', 'IMPLEMENT', '--reason', 'tests red and locked');
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /TESTS_FIRST -> IMPLEMENT needs evidence first:\n {2}- no baseline.json[^\n]*baseline\.mjs\n {2}- no locks.json[^\n]*locks\.mjs lock/);
+  assert.match(r.stderr, /TESTS_FIRST -> IMPLEMENT needs evidence first:\n {2}- no locks.json[^\n]*locks\.mjs lock/);
   assert.equal(loadState(root).phase, 'TESTS_FIRST');
-  writeFileSync(join(root, '.eh/runs/r1/baseline.json'), '{}');
   writeFileSync(join(root, '.eh/runs/r1/locks.json'), '{"at":"x","files":{}}');
   assert.equal(cli('transition', 'IMPLEMENT').status, 0);
   assert.equal(loadState(root).phase, 'IMPLEMENT');
@@ -955,7 +955,6 @@ test('locks: an existing test deleted after the lock is reported and fails the g
   assert.deepEqual(verify(root, config, loadState(root)).deleted, ['src/renderer/notes/round.test.ts']);
   const cfg = { ...config, commands: { ...config.commands, typecheck: 'node -e "0"', unit_related: 'node -e "0" {files}', unit_files: 'node -e "0" {files}' } };
   delete cfg.commands.lint; delete cfg.commands.lint_files;
-  writeFileSync(runPaths(root, cfg, loadState(root)).baseline, JSON.stringify({ files: [], lint: [], typecheck: [], unit: [] }));
   const r = await runGate(root, cfg, loadState(root));
   assert.equal(r.checks.locks, 'fail');
   assert.deepEqual(r.new_failures, [{ check: 'locks', fp: 'deleted: src/renderer/notes/round.test.ts' }]);
@@ -1153,47 +1152,34 @@ test('helpers: chunking, front matter, runner detection, checklist', () => {
   assert.equal(checklistIds(cl).length, (readFileSync(join(plugin, 'templates', 'CODING_RULES.md'), 'utf8').match(/^## R-\d{3}/gm)).length);
 });
 
-test('baseline: SETUP typecheck runs detached and TESTS_FIRST reuses it', async () => {
-  const root = repo();
-  const cfg = JSON.parse(readFileSync(join(root, 'eh.config.json'), 'utf8'));
-  delete cfg.commands.lint; delete cfg.commands.lint_files;
-  cfg.commands.typecheck = `node -e "console.log('src/a.ts(1,2): error TS1: boom');process.exit(1)"`;
-  cfg.commands.unit_related = 'node -e "0" {files}';
-  writeFileSync(join(root, 'eh.config.json'), JSON.stringify(cfg, null, 2));
-  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'cfg'], { cwd: root });
-  initRun(root, { id: 'r1', type: 'fix', title: 't' });
-  setKey(root, 'modules', { primary: 'notes', others: [], new: [] });
-  const state = loadState(root);
-  detachTypecheck(root, cfg, state);
-  mkdirSync(join(root, 'docs/notes/designs'), { recursive: true });
-  writeFileSync(join(root, 'docs/notes/designs/r1.md'), '## Detailed Implementation Plan\n#### 1. `src/renderer/notes/total.ts` (Modify)\n');
-  const b = await takeBaseline(root, cfg, state);
-  assert.equal(b.typecheck_from_setup, true, 'waited for and reused the detached run');
-  assert.deepEqual(b.typecheck, ['src/a.ts|TS1|boom']);
-  assert.equal('build' in b, false, 'no build in the baseline');
-});
-
-test('gate: lint, typecheck and tests run in parallel and still compare with the baseline', async () => {
+test('gate: lint, typecheck and tests run in parallel; only errors on changed lines count, old ones included', async () => {
   const root = repo();
   initRun(root, { id: 'r1', type: 'fix', title: 't' });
   setKey(root, 'modules', { primary: 'notes', others: [], new: [] });
   const state = loadState(root);
   writeFileSync(join(root, 'src/renderer/notes/total.test.ts'), 'test("AC-1", () => {});\n');
   lock(root, config, state);
-  writeFileSync(join(root, 'src/renderer/notes/total.ts'), 'export const total = 1;\n');
+  // total.ts was one line; line 1 stays, line 2 is new. An error on line 1 was there before and the run did not touch
+  // it; the error on line 2 is on a changed line; old.ts is a file the run never touched.
+  writeFileSync(join(root, 'src/renderer/notes/total.ts'), 'export const total = 1;\nexport const more = 2;\n');
   const wait = (body) => `node -e "setTimeout(() => { ${body} }, 1500)"`;
+  const tsc = ["src/renderer/notes/total.ts(1,1): error TS1: old, unchanged line", 'src/renderer/notes/total.ts(2,1): error TS2: on a changed line', 'src/old.ts(1,2): error TS3: untouched file'];
   const cfg = { ...config, commands: { ...config.commands,
     lint_files: `${wait('process.exit(0)')} {files}`,
-    typecheck: wait("console.log('src/old.ts(1,2): error TS1: old');console.log('src/new.ts(1,2): error TS2: new');process.exit(1)"),
+    typecheck: wait(`${tsc.map((l) => `console.log('${l}')`).join(';')};process.exit(1)`),
     unit_related: `${wait('process.exit(0)')} {files}`,
     unit_files: `${wait('process.exit(0)')} {files}`,
   } };
-  writeFileSync(runPaths(root, cfg, state).baseline, JSON.stringify({ files: ['src/renderer/notes/total.ts'], lint: [], typecheck: ['src/old.ts|TS1|old'], unit: [] }));
   const r = await runGate(root, cfg, state);
-  assert.deepEqual(r.new_failures, [{ check: 'typecheck', fp: 'src/new.ts|TS2|new' }], 'only the new tsc error counts');
+  assert.deepEqual(r.new_failures, [{ check: 'typecheck', fp: 'src/renderer/notes/total.ts:2|TS2|on a changed line' }], 'only the error on the changed line counts');
   assert.equal(r.checks.locks, 'ok');
-  // Serial: lint 1.5 + typecheck 1.5 + unit 3 (related, then files) = 6s. Parallel: about 3s, the unit branch.
-  assert.ok(r.ms.total < 5000, `took ${r.ms.total}ms; the checks did not run in parallel`);
+  assert.equal(r.scope.typecheck.mode, 'command', 'not a plain tsc run: the command runs as written');
+  assert.equal(r.scope.typecheck.unchanged_lines, 1, 'the error on the unchanged line of a changed file is counted, not failed');
+  // Serial: lint 1.5 + typecheck 1.5 + unit 3 (related, then files) = 6s. Parallel: about 3s, the unit branch. Measured
+  // against the checks' own times, not a fixed limit: starting a process is slow on some machines (Windows).
+  const serial = r.ms.lint + r.ms.typecheck + r.ms.unit;
+  assert.ok(r.ms.total < serial - 2000, `took ${r.ms.total}ms of ${serial}ms serial; the checks did not run in parallel`);
+  assert.equal(existsSync(join(runPaths(root, cfg, state).run, 'baseline.json')), false, 'no baseline anywhere');
 });
 
 
@@ -1217,7 +1203,6 @@ require('fs').writeFileSync(out, JSON.stringify({ testResults }));
     delete c.commands.lint; delete c.commands.lint_files;
     return c;
   };
-  writeFileSync(runPaths(root, config, state).baseline, JSON.stringify({ files: [], lint: [], typecheck: [], unit: [] }));
   const none = await runGate(root, cfg('none'), state);
   assert.equal(none.pass, false);
   assert.equal(none.checks.unit, 'fail');

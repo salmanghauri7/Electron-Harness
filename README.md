@@ -19,7 +19,7 @@ Coding agents fail in predictable ways. EH closes each gap with a mechanism, not
 | Agent guesses what you meant | **Grill** phase: every intent question goes to you, and the answers are recorded |
 | Author reviews own work | Design and code reviewers are **fresh subagents** that never see the chat |
 | Tests bent to fit the code | Tests are written **first**, then **locked** |
-| "Works on my machine" | **Gate** compares lint, typecheck and tests against a pre-change baseline |
+| "Works on my machine" | **Gate** runs lint, typecheck and tests on what the run changed; every error on a changed line must be fixed |
 | Knowledge lost after the run | **Docs** phase folds decisions back into `docs/<module>/` |
 | Runaway loops | Every loop has a **round cap**; when it's hit, you decide |
 
@@ -38,14 +38,14 @@ flowchart LR
 | Phase | What happens | You do |
 |---|---|---|
 | **DOCS_CHECK** | Finds the modules the prompt touches and checks their docs exist | Confirm modules |
-| **SETUP** | Optional git worktree; starts the baseline typecheck | Name the branch (worktree only) |
+| **SETUP** | Optional git worktree; records the start commit | Name the branch (worktree only) |
 | **GRILL** | Asks about intent, edge cases and scope | Answer |
 | **DRAFT** | Writes the design with acceptance criteria and a test plan | — |
 | **DESIGN_REVIEW** | Parallel fresh-eyes reviewers check readiness, codebase fit and Electron boundaries | — |
 | **RESOLVE / APPROVAL** | Applies clear fixes; brings behaviour or scope changes to you | Decide, approve |
 | **TESTS_FIRST** | Turns every acceptance criterion into a failing test, then locks the tests | Commit the red tests |
 | **IMPLEMENT** | Makes the locked tests pass with minimal code | — |
-| **GATE** | Lint, typecheck and tests against the baseline; only new failures count | — |
+| **GATE** | Lint and typecheck on the changed files (errors on changed lines count, old ones included), related and locked tests | — |
 | **CODE_REVIEW** | Fresh reviewer checks the diff against the design and coding rules | — |
 | **DOCS_UPDATE** | Updates each touched module's `ARCHITECTURE.md` and decisions | Commit the docs |
 | **FINISH** | Writes `pr.md` | Commit, push, open the PR |

@@ -1,14 +1,16 @@
-// Deterministic gate: locks intact, and no NEW lint / typecheck / unit failure versus the baseline.
+// Deterministic gate: locks intact, no lint or type error on a line the run changed, and no failing test.
+// No baseline: an error on a changed line is the run's to fix even when it was there before; an error on a line the
+// run did not change, or in a file it did not touch, is not checked (the pull request's CI compares whole projects).
 // With gate.command in eh.config.json the repo's own gate scripts decide lint, typecheck and tests instead (their
 // exit code is the result); the lock check, the locked test files and the tree the result describes stay here.
 // Usage: gate.mjs  -> writes .eh/runs/<id>/gate-r<N>.json, exit 0 pass / 1 fail. No build: the harness never runs it.
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fail, findRoot, readJson, writeJson, now, runPaths, changedFiles, fileAtBase, worktreeTree, isMain, runCmdAsync, rel } from './lib.mjs';
+import { fail, findRoot, writeJson, now, runPaths, changedFiles, changedLines, onChangedLine, fileAtBase, worktreeTree, isMain, runCmdAsync, rel } from './lib.mjs';
 import { loadConfig, gateCommandsOf } from './check-config.mjs';
 import { loadState } from './state.mjs';
 import { verify, readLocks } from './locks.mjs';
-import { lint, lintContent, typecheck, hasTypecheck, unit, isTestFile, fileOfFp, runnerOf, LINTABLE } from './checks.mjs';
+import { lint, typecheck, hasTypecheck, unit, isTestFile, fileOfFp, runnerOf, LINTABLE } from './checks.mjs';
 
 const ANSI = /\x1b\[[0-9;]*m/g;
 // Exit codes of the repo gate scripts: 0 pass, 1 new failures, anything else (2, a signal, a missing command) could not run.
@@ -23,10 +25,38 @@ export async function repoGate(root, paths, round, check, command) {
   return { fps, ms: r.ms, record: { command, exit: r.code, ms: r.ms, log: rel(root, log) } };
 }
 
+// What the run changed since base: the files that still exist, and the changed lines of each (lib.mjs changedLines).
+export function changesOf(root, base) {
+  const lines = changedLines(root, base);
+  return { files: changedFiles(root, base).filter((f) => existsSync(join(root, f))), lines };
+}
+
+// Lint and typecheck under the changed-lines rule. Each returns { fps, ms, skipped, scope }: fps are the errors on
+// changed lines (plus anything that kept the check from running); scope.unchanged_lines is how many errors the check
+// saw elsewhere in the changed files and left alone. Shared by the gate and check-changed.mjs (the implementer's check).
+const keep = (errors, lines) => {
+  const mine = errors.filter((e) => onChangedLine(lines, e.file, e.line));
+  const elsewhere = errors.filter((e) => !onChangedLine(lines, e.file, e.line) && lines.has(e.file)).length;
+  return { mine, elsewhere };
+};
+
+export async function lintChanged(root, config, { files, lines }) {
+  const l = await lint(root, config, files);
+  const { mine, elsewhere } = keep(l.errors, lines);
+  return { skipped: l.skipped, fps: [...mine.map((e) => e.fp), ...l.crashes], ms: l.ms, scope: { files: files.filter((f) => LINTABLE.test(f)).length, unchanged_lines: elsewhere } };
+}
+
+export async function typecheckChanged(root, config, { files, lines }) {
+  const tc = await typecheck(root, config, files);
+  const { mine, elsewhere } = keep(tc.errors, lines);
+  const scope = { mode: tc.mode ?? null, unchanged_lines: elsewhere };
+  if (tc.mode === 'files') Object.assign(scope, { files: tc.checked, not_in_program: tc.not_in_program });
+  if (tc.mode === 'command') scope.why_command = tc.why_command;
+  return { skipped: Boolean(tc.skipped), fps: [...mine.map((e) => e.fp), ...tc.crashes], ms: tc.ms, scope };
+}
+
 export async function runGate(root, config, state) {
   const paths = runPaths(root, config, state);
-  if (!existsSync(paths.baseline)) throw new Error('no baseline.json; it is taken at the start of TESTS_FIRST');
-  const base = readJson(paths.baseline);
   const locked = Object.keys(readLocks(root, config, state)?.files ?? {});
   const result = { round: state.rounds.implement, at: now(), pass: false, checks: {}, new_failures: [], flaky: [] };
   const newFail = (check, fps) => { for (const fp of fps) result.new_failures.push({ check, fp }); };
@@ -36,36 +66,15 @@ export async function runGate(root, config, state) {
   const v = verify(root, config, state);
   const lockProblems = v.missing ? ['nothing locked'] : [...v.changed.map((f) => `changed: ${f}`), ...v.deleted.map((f) => `deleted: ${f}`), ...v.added.map((f) => `new: ${f}`)];
 
-  const changed = changedFiles(root, state.base_commit).filter((f) => existsSync(join(root, f)));
+  const changes = changesOf(root, state.base_commit);
+  const changed = changes.files;
 
   // 2-4 run at the same time: the round takes as long as the slowest check, not the sum.
-  // 2. Lint changed files. Files outside the baseline set are compared with their own base version.
-  //    Base versions never change during a run, so their lint results are cached (one ESLint run per file, not per round).
-  const lintCheck = async () => {
-    const l = await lint(root, config, changed);
-    const allowed = new Set(base.lint);
-    if (!l.skipped) {
-      const cachePath = join(paths.run, 'base-lint.json');
-      const cache = existsSync(cachePath) ? readJson(cachePath) : {};
-      for (const f of changed.filter((x) => LINTABLE.test(x) && !base.files.includes(x))) {
-        if (!(f in cache)) {
-          const content = fileAtBase(root, state.base_commit, f);
-          const fps = content === null ? [] : await lintContent(root, config, f, content);
-          if (fps === null) continue; // ESLint crashed: don't cache, try again next round
-          cache[f] = fps;
-        }
-        for (const fp of cache[f]) allowed.add(fp);
-      }
-      writeJson(cachePath, cache);
-    }
-    return { skipped: l.skipped, fps: [...l.fps.filter((fp) => !allowed.has(fp)), ...l.crashes], ms: l.ms };
-  };
+  // 2. Lint the changed files; only errors on changed lines count.
+  const lintCheck = () => lintChanged(root, config, changes);
 
-  // 3. Typecheck (whole project)
-  const typecheckCheck = async () => {
-    const tc = await typecheck(root, config);
-    return { fps: tc.fps.filter((fp) => !base.typecheck.includes(fp)), ms: tc.ms, skipped: Boolean(tc.skipped) };
-  };
+  // 3. Typecheck the changed files (the whole program loads, only they are checked); only errors on changed lines count.
+  const typecheckCheck = () => typecheckChanged(root, config, changes);
 
   // 4. Unit: tests related to changed source + every locked/changed test file. Re-run new failures once.
   //    The two runs stay one after the other: two test runners at once would fight over the same workers.
@@ -77,7 +86,7 @@ export async function runGate(root, config, state) {
     const r1 = await unit(root, config, 'unit_related', source);
     const r2 = await unit(root, config, 'unit_files', tests);
     const fails = [...new Set([...r1.fails, ...r2.fails])];
-    const candidates = fails.filter((fp) => !base.unit.includes(fp));
+    const candidates = fails; // no baseline: a test that fails twice is the run's, unless it is an existing test that passed on the re-run (flaky)
     const fps = [...r1.crashes, ...r2.crashes];
     // Proof the tests ran: with Jest or Vitest, every test file passed in must report a test. A file the runner does not
     // pick up (test match settings, a typo) reports nothing, and counting failures alone would pass it.
@@ -110,6 +119,7 @@ export async function runGate(root, config, state) {
     newFail('unit', u.fps);
     result.flaky = u.flaky;
     result.unit_counts = u.counts;
+    result.scope = { lint: l.scope, typecheck: tc.scope };
     result.ms = { total: Date.now() - t0, lint: l.ms, typecheck: tc.ms, unit: u.ms };
   } else {
     // gate.command: each named check is the repo's command; a check it doesn't name stays the harness's own. When the
@@ -136,6 +146,7 @@ export async function runGate(root, config, state) {
       result.ms[check] = r.ms;
       if (r.record) result.gate_command[check] = r.record;
       if (r.counts) { result.flaky = r.flaky; result.unit_counts = r.counts; }
+      if (r.scope) (result.scope ??= {})[check] = r.scope;
     });
   }
 
@@ -159,6 +170,11 @@ async function main() {
     for (const f of r.new_failures.slice(0, 40)) process.stdout.write(`  new ${f.check}: ${f.fp.split('\n')[0]}\n`);
     if (r.new_failures.length > 40) process.stdout.write(`  ... ${r.new_failures.length - 40} more in gate-r${r.round}.json\n`);
     for (const f of r.flaky) process.stdout.write(`  flaky (existing test, passed on re-run): ${f}\n`);
+    for (const [check, sc] of Object.entries(r.scope ?? {})) {
+      if (!sc) continue;
+      const how = check === 'typecheck' && sc.mode === 'command' ? `; whole project, as commands.typecheck (${sc.why_command})` : '';
+      if (sc.unchanged_lines || how) process.stdout.write(`  ${check}: ${sc.unchanged_lines} error(s) on lines this run did not change, not checked${how}\n`);
+    }
     process.exit(r.pass ? 0 : 1);
   } catch (err) {
     fail(`gate: ${err.message}`);

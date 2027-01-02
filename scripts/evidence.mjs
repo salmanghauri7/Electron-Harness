@@ -54,7 +54,6 @@ export function evidenceProblems(root, config, state, to) {
   }
 
   if (step === 'TESTS_FIRST -> IMPLEMENT') {
-    if (!existsSync(p.baseline)) out.push('no baseline.json in the run folder: run baseline.mjs');
     if (!existsSync(p.locks)) out.push('no locks.json in the run folder: run locks.mjs lock (locks.mjs lock --no-tests when every AC is manual)');
   }
 

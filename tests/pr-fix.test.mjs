@@ -85,7 +85,7 @@ test('pr-fix paths: spec and triage live in the run folder; guard hides triage a
   assert.equal(write('src/renderer/notes/total.test.ts', 'eh:eh-implementer'), false, 'implementer never writes tests');
 });
 
-test('pr-fix evidence: no test work, no source changes, clean review to REPLIES; tests first needs baseline and locks', () => {
+test('pr-fix evidence: no test work, no source changes, clean review to REPLIES; tests first needs locks', () => {
   const root = repo();
   initRun(root, { id: 'pr-12', type: 'pr-fix', title: 't' });
   setKey(root, 'modules', { primary: 'notes', others: [], new: [] });
@@ -93,7 +93,6 @@ test('pr-fix evidence: no test work, no source changes, clean review to REPLIES;
   const problems = (to) => evidenceProblems(root, config, loadState(root), to);
   const go = (to) => { assert.deepEqual(problems(to), [], `${loadState(root).phase} -> ${to}`); transition(root, to, {}, limits); };
   go('SPEC');
-  writeFileSync(p.baseline, '{}');
   writeFileSync(p.locks, '{"at":"x","files":{}}');
   go('IMPLEMENT'); // spec ready, no test work (locks.mjs lock --no-tests)
   go('GATE'); // no source changes
@@ -112,7 +111,7 @@ test('pr-fix evidence: no test work, no source changes, clean review to REPLIES;
   initRun(r2, { id: 'pr-13', type: 'pr-fix', title: 't' });
   assert.deepEqual(evidenceProblems(r2, config, loadState(r2), 'REPLIES'), [], 'nothing to fix: straight to replies');
   for (const ph of ['SPEC', 'TESTS_FIRST']) transition(r2, ph, {}, limits);
-  assert.equal(evidenceProblems(r2, config, loadState(r2), 'IMPLEMENT').length, 2, 'baseline and locks');
+  assert.equal(evidenceProblems(r2, config, loadState(r2), 'IMPLEMENT').length, 1, 'locks');
   assert.deepEqual(evidenceProblems(r2, config, loadState(r2), 'SPEC'), [], 'amending the spec needs no evidence');
   for (const ph of ['SPEC', 'IMPLEMENT', 'GATE']) transition(r2, ph, {}, limits);
   logOverride(r2, 'gate-fail', 'user: accept as-is');
@@ -257,7 +256,7 @@ test('pr-fix spec: quotes each fixed comment, bugs get red tests, every code fix
   const ok = checkSpec(spec(), { fixIds, rIds: new Set(['R-031']) });
   assert.deepEqual(ok.errors, []);
   assert.deepEqual([ok.summary.tests, ok.summary.source], [true, true]);
-  assert.deepEqual(planFiles(spec()), ['src/a.ts', 'src/b.ts'], 'the baseline reads the plan files from the spec');
+  assert.deepEqual(planFiles(spec()), ['src/a.ts', 'src/b.ts'], 'the plan files come from the spec');
   const errs = (over, f = fixIds) => checkSpec(spec(over), { fixIds: f, rIds: new Set(['R-031']) }).errors.join('\n');
   assert.match(errs({ plan: '| AC-1 | unit | src/b.test.ts | total([]) is 0 | green |' }), /a bug's test must be red/);
   assert.match(errs({ acs: 'None.', plan: '' }), /C-2: a bug needs an AC/);
